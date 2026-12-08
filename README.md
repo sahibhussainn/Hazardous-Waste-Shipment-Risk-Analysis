@@ -1,24 +1,14 @@
 # Hazardous Waste Shipment Risk Analysis
 
-This project analyses 15.2 million shipment records from the U.S. EPA e-Manifest dataset to examine how transit times, rejection rates and shipment discrepancies differ between shipments handled by one transporter and those handled by multiple transporters.
-
-**Key result:** Multi-transporter shipments took approximately 10 days longer on average. Their rejection rates were lower for smaller shipments but higher for shipments weighing 5 tons or more.
+An analysis of 15.2 million hazardous waste shipment records from the U.S. EPA e-Manifest dataset using SQL Server, Python and Excel.
 
 ## Business Problem
 
-Hazardous waste shipments may pass through several transporters before reaching a treatment, storage or disposal facility. Each additional transporter can introduce coordination and handling requirements, but the risks may also vary with shipment size and location.
+Hazardous waste shipments are sometimes handled by more than one transporter before reaching their destination. This project examines whether these shipments take longer to arrive, have higher rejection rates or have more discrepancies in the reported quantity and type of waste.
 
-The aim of the analysis is to help logistics and compliance teams understand which shipments may need additional review and how transporter count relates to operational performance.
+The aim is to understand how these risks vary by shipment size and location, and identify shipments that may need extra compliance checks.
 
-The analysis addresses five questions:
-
-- Do shipments with multiple transporters take longer to arrive?
-- How do rejection rates vary by transporter count and shipment size?
-- Are quantity and waste-type discrepancies more common when multiple transporters are involved?
-- Which locations rely most heavily on multiple transporters?
-- How have monthly rejection rates changed, and what do the forecasts suggest?
-
-[View the business problem summary](Ouput%20Images/business_problem.png)
+[View the business problem](Ouput%20Images/business_problem.png)
 
 ## Dataset
 
@@ -26,53 +16,57 @@ The analysis addresses five questions:
 
 | Item | Details |
 | --- | --- |
-| Analytical population | 15,249,158 shipment records in the exported rejection-rate summary |
-| Single-transporter records | 9,490,246 |
-| Multi-transporter records | 5,758,912 |
-| Monthly analysis period | January 2022 – July 2026 |
+| Shipment records analysed | 15,249,158 |
+| Single-leg records | 9,490,246 |
+| Multi-leg records | 5,758,912 |
+| Monthly trend analysis | January 2022 – July 2026 |
 | Forecast period | August – October 2026 |
-| Data type | Historical public data extract |
 
-Three source tables were used for the main analysis:
+Three main tables were used:
 
-| Table | Purpose |
+| Table | Data used |
 | --- | --- |
-| `EM_MANIFEST` | Shipment dates, quantity, rejection status and generator location |
-| `EM_TRANSPORTER` | Transporter records linked to each manifest |
-| `EM_WASTE_LINE` | Reported waste quantity and waste-type discrepancies |
+| `EM_MANIFEST` | Shipment dates, quantity, rejection status and waste generator location |
+| `EM_TRANSPORTER` | Transporter records for each shipment |
+| `EM_WASTE_LINE` | Reported quantity and waste-type discrepancies |
 
-The tables were linked using the manifest tracking number. The raw source extract can be obtained from the EPA website. The repository contains the aggregated CSV outputs used for analysis and reporting.
+The tables were joined using the manifest tracking number.
+
+- **Single-leg:** One recorded transporter.
+- **Multi-leg:** More than one recorded transporter.
+
+The repository contains the processed CSV outputs. The original data is available from the EPA website.
 
 ## Methodology
 
-### 1. Data preparation and analysis — SQL Server
+### SQL Server
 
-- Imported the source CSV files into SQL Server using T-SQL and BULK INSERT.
-- Counted transporter records for each manifest and classified shipments as single-leg (one recorded transporter) or multi-leg (more than one recorded transporter).
-- Grouped shipments by quantity into four bands: 0–1, 1–5, 5–20 and 20+ tons, with the upper boundary excluded from the first three bands.
-- Calculated rejection rates, average transit times and discrepancy rates for each group.
-- Compared multi-leg usage by the waste generator's location, retaining locations with more than 1,000 shipment records.
-- Aggregated monthly shipment and rejection counts for the time-series analysis.
+- Loaded the CSV files using BULK INSERT and joined the relevant tables.
+- Classified shipments by transporter count and shipment size.
+- Calculated transit time using the difference between shipped and received dates.
+- Compared rejection and discrepancy rates by shipment size and leg type. Discrepancy counts used distinct manifest tracking numbers.
+- Compared multi-leg usage by waste generator location, including locations with more than 1,000 shipment records.
+- Prepared monthly shipment and rejection counts for forecasting.
 
-### 2. Time-series analysis — Python
+### Python
 
-Used Pandas to prepare separate monthly rejection-rate series for single-leg and multi-leg shipments.
+- Used Pandas to calculate monthly rejection rates for each leg type.
+- Used seasonal decomposition with a 12-month period to examine yearly patterns.
+- Built separate SARIMAX models, using order (1,1,1) and seasonal order (1,1,1,12), to forecast rejection rates three months ahead with 95% forecast intervals.
 
-- Applied additive seasonal decomposition with a 12-month period to explore annual patterns.
-- Fitted a SARIMAX (1,1,1)(1,1,1,12) model separately to each series.
-- Produced three-month forecasts with 95% forecast intervals and exported the results for Excel reporting.
+### Excel and Power Automate
 
-### 3. Reporting and automation — Excel and Power Automate
-
-Imported the SQL and Python outputs using Power Query and built a dashboard using PivotTables, charts, formulas and slicers. Added a VBA refresh button and a threshold-based Power Automate alert demonstration for rejection-rate monitoring.
+- Imported the SQL and Python outputs using Power Query.
+- Built an interactive dashboard using PivotTables, charts, formulas and slicers.
+- Added a one-click refresh button using VBA and a Power Automate alert demonstration for rejection-rate monitoring.
 
 ## Key Findings
 
 | Metric | Result |
 | --- | ---: |
 | Overall shipment rejection rate | 0.19% |
-| Share of shipments with multiple recorded transporters | 37.77% |
-| Estimated average transit-time gap (multi-leg minus single-leg) | 9.96 days |
+| Share of multi-leg shipments | 37.77% |
+| Estimated average transit-time difference | 9.96 days |
 
 ### 1. Multi-leg shipments had longer transit times in every size group
 
@@ -83,11 +77,9 @@ Imported the SQL and Python outputs using Power Query and built a dashboard usin
 | 5–20 tons | 15 | 2 |
 | 20+ tons | 15 | 1 |
 
-The difference was larger in the heavier shipment groups. Using shipment counts to weight the exported group averages, the dashboard estimates an overall transit-time difference of 9.96 days.
+Multi-leg shipments took longer in every size group. The difference was largest for heavier shipments. The overall gap of 9.96 days is estimated from the whole-day averages in the SQL output, weighted by shipment count.
 
-The SQL export stores average transit times as whole days, so the overall estimate should be interpreted as approximately 10 days.
-
-### 2. The rejection-rate pattern changes with shipment size
+### 2. Rejection-rate differences vary by shipment size
 
 | Shipment size | Multi-leg | Single-leg |
 | --- | ---: | ---: |
@@ -96,7 +88,7 @@ The SQL export stores average transit times as whole days, so the overall estima
 | 5–20 tons | 0.8334% | 0.4349% |
 | 20+ tons | 0.4795% | 0.2988% |
 
-Multi-leg shipments had lower rejection rates in the two smaller size groups and higher rates in the two larger groups. The largest observed difference was in the 5–20 ton group, where the multi-leg rejection rate was nearly twice the single-leg rate.
+Multi-leg shipments had lower rejection rates in the two smaller size groups and higher rates in the two larger groups. In the 5–20 ton group, the rejection rate was nearly twice as high for multi-leg shipments.
 
 ### 3. Discrepancy rates vary by shipment size and discrepancy type
 
@@ -109,7 +101,7 @@ Multi-leg shipments had lower rejection rates in the two smaller size groups and
 
 Multi-leg shipments had lower quantity discrepancy rates in three of the four size groups. They also had lower waste-type discrepancy rates in three groups, with the 5–20 ton group as the exception.
 
-Additional checks during transfers could explain some of these differences, although the dataset does not establish whether that is the reason.
+Extra checks during transfers may help explain the lower discrepancy rates, but this was not tested.
 
 ### 4. Multi-leg usage varies considerably by location
 
@@ -123,17 +115,15 @@ Additional checks during transfers could explain some of these differences, alth
 | Indiana | 20.1% |
 | Texas | 19.0% |
 
-Shipments from remote or non-contiguous U.S. locations relied much more heavily on multiple transporters than shipments from the selected contiguous states. Geography and transport infrastructure are possible explanations. Route availability and transport contracts were not directly evaluated.
+Multi-leg shipments were far more common in Guam, Hawaii and Alaska than in states such as Texas, Indiana and Ohio. Location and transport infrastructure may help explain this pattern.
 
-### 5. Monthly rejection rates show different historical patterns
+### 5. Monthly rejection-rate trends and seasonality
 
-Seasonal decomposition was used to examine the trend, estimated annual seasonal component and residual variation in each monthly rejection-rate series.
+The single-leg rejection rate generally declined from 2022 to 2026. The multi-leg rate showed more variation. Seasonal decomposition was used to explore repeating yearly patterns in both series.
 
 ![Multi-leg seasonal decomposition](Ouput%20Images/Seasonal_Decompose%28Multi%29.png)
 
 ![Single-leg seasonal decomposition](Ouput%20Images/Seasonal_Decompose%28Single%29.png)
-
-The single-leg series generally declined over the historical period, while the multi-leg series was more variable. The estimated seasonal components supported exploring a seasonal forecasting model.
 
 ### 6. Three-month rejection-rate forecast
 
@@ -145,19 +135,15 @@ The single-leg series generally declined over the historical period, while the m
 
 ![Three-month SARIMAX forecast with forecast intervals](Ouput%20Images/SARIMAX_Forecast.png)
 
-Both forecasts have substantial uncertainty, with wider intervals for the multi-leg series. These estimates are useful for exploring possible rejection-rate movements after July 2026.
+The multi-leg forecast has wider forecast intervals, indicating greater uncertainty. Both forecasts provide estimates of possible rejection rates for August–October 2026.
 
 ## Business Recommendations
 
-| Recommendation | Reason |
-| --- | --- |
-| Prioritise compliance reviews for multi-leg shipments weighing 5 tons or more. | Both heavier size groups had higher observed multi-leg rejection rates. |
-| Review delivery-time expectations by shipment size and transporter count. | Multi-leg shipments took longer across every size group, particularly heavier loads. |
-| Investigate route availability and local transport requirements before changing transporter arrangements. | Multi-leg usage varies considerably by generator location. |
-| Review quantity and waste-type discrepancies separately. | The exceptions differ by shipment size and discrepancy type. |
-| Monitor monthly rejection rates against agreed thresholds. | Changes in historical rates and forecast uncertainty make ongoing review valuable. |
-
-The proposed actions would need operational validation before implementation.
+- **Compliance:** Consider extra reviews for multi-leg shipments weighing 5 tons or more, where higher rejection rates were observed.
+- **Delivery planning:** Set delivery expectations based on shipment size and transporter count.
+- **Route planning:** Consider location and available transport options before changing transporter arrangements.
+- **Data quality:** Review quantity and waste-type discrepancies separately because their patterns differ.
+- **Monitoring:** Track monthly rejection rates and use threshold alerts to flag changes for review.
 
 ## Excel Dashboard
 
@@ -165,34 +151,27 @@ The proposed actions would need operational validation before implementation.
 
 [Open the Excel workbook](Excel%20Sheet/reporting.xlsm)
 
-The single-page dashboard includes:
+The single-page Excel dashboard includes:
 
-- Four KPI cards covering overall rejection rate, multi-leg shipment share, estimated transit-time difference and rejection rate for the selected year.
-- Slicers for quantity band, leg type and shipment year.
-- Six charts covering rejection rates, transit times, quantity discrepancies, waste-type discrepancies, geographic concentration and monthly historical rates with forecasts.
-- A VBA button for refreshing Power Query connections and PivotTables.
-- A workbook sheet supporting the Power Automate threshold-alert demonstration.
+- Four KPI cards: overall rejection rate, multi-leg shipment share, average transit-time difference and rejection rate for the selected year.
+- Filters for shipment size, leg type and year.
+- Six charts covering rejection rates, transit times, quantity and waste-type discrepancies, location and monthly rejection-rate forecasts.
+- A VBA refresh button and a worksheet supporting the Power Automate alert.
 
-**Dashboard display note:** The existing rejection-rate-by-quantity chart formats values already expressed as percentages as Excel percentage fractions, displaying them 100 times too high. For example, 0.8334% appears as 83.34%. The correct rates are in the Key Findings table and the source CSV.
+**Chart note:** The rejection-rate-by-quantity chart has a percentage formatting error. For example, 0.8334% is displayed as 83.34%. The correct values are in the findings table and CSV output.
 
 ## Limitations
 
-- Transporter count is based on recorded transporter rows per manifest. Actual physical handoffs were not independently verified.
-- Group comparisons are descriptive. Shipment size and generator location were explored separately, and their joint effects were not estimated in an adjusted statistical model.
-- Rejection and discrepancy flags do not identify which party was responsible. Facility capacity, route length and contractual arrangements may also affect outcomes.
-- Average transit days in the current SQL export have integer precision.
-- Seasonal decomposition estimates recurring components. Formal seasonality testing, forecast backtesting and out-of-sample accuracy evaluation are not included in the notebook.
-- Forecasts are based on historical data through July 2026 and have wide uncertainty intervals. The workbook and alert are demonstrations using a static extract.
+- Transporter records indicate the number of recorded transporters. Actual physical handoffs were not verified.
+- Shipment size and location were examined separately. Other factors, such as route length and facility capacity, may also influence the results.
+- Rejection and discrepancy records do not show which party was responsible.
+- Transit-time averages in the SQL output are stored as whole days.
+- The seasonal patterns were explored through decomposition. Forecast accuracy was not tested on unseen data, and the forecast intervals are wide.
+- This is a historical analysis using a downloaded dataset. The dashboard refresh and alert demonstrate how reporting and monitoring could be automated.
 
 ## Tools & Technologies
 
-| Tool | Use |
-| --- | --- |
-| SQL Server / T-SQL | Data ingestion, joins, classification and aggregated analysis |
-| Python (Pandas, statsmodels, Matplotlib) | Monthly data preparation, seasonal decomposition, SARIMAX and forecasting charts |
-| Microsoft Excel | Power Query, PivotTables, formulas, slicers and dashboard reporting |
-| Excel VBA | Dashboard refresh automation |
-| Power Automate | Threshold-alert demonstration |
+SQL Server (T-SQL), Python (Pandas, statsmodels, Matplotlib), Excel (Power Query, PivotTables, formulas, VBA) and Power Automate.
 
 ## Repository Structure
 
@@ -207,10 +186,10 @@ The single-page dashboard includes:
 
 ## Reproducing the Analysis
 
-1. Download the relevant EPA e-Manifest CSV files from the source linked above.
-2. Create the SQL Server database, update local paths in [Data_Ingestion.sql](Sql%20Codes/Data_Ingestion.sql) and run the ingestion steps for the relevant tables.
-3. Run the queries in [Core_Analysis.sql](Sql%20Codes/Core_Analysis.sql) and export their results. Reuse the CTE definition before each query that references it, as SQL Server CTEs apply to one statement.
-4. Open [monthly time series.ipynb](Python%20Codes/monthly%20time%20series.ipynb), install Pandas, statsmodels and Matplotlib, update the input/output paths and run the notebook.
-5. Open [reporting.xlsm](Excel%20Sheet/reporting.xlsm) in desktop Excel, point Power Query at the exported CSV files and refresh the dashboard. Enable macros if you want to use the VBA refresh button.
+1. Download the source CSV files from the EPA website.
+2. Create the SQL Server database and update the file paths in [Data_Ingestion.sql](Sql%20Codes/Data_Ingestion.sql).
+3. Run [Core_Analysis.sql](Sql%20Codes/Core_Analysis.sql) and export the results. Repeat the CTE definition before each query that uses it.
+4. Install Pandas, statsmodels and Matplotlib, update the CSV paths and run the [Python notebook](Python%20Codes/monthly%20time%20series.ipynb).
+5. Open [reporting.xlsm](Excel%20Sheet/reporting.xlsm) in desktop Excel, update the Power Query file paths and refresh the report. Enable macros to use the VBA refresh button.
 
-The existing aggregated outputs in the repository can also be used directly to review the findings without downloading the full dataset.
+The supplied CSV files can also be used to review the results directly.
