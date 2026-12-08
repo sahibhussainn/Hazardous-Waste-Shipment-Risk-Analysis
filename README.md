@@ -1,4 +1,4 @@
-# Hazardous Waste Shipment Risk Analysis
+# Hazardous Waste Shipment Risk Analysis 
 
 **Does routing hazardous waste through multiple transporters make a shipment riskier — or is that explained by shipment size and geography instead?**
 
